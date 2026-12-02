@@ -14,6 +14,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { round2 } from '../../utils/money.js';
+import { collectNotes } from './shared.js';
 
 const PAGE_W = 595.28;
 const L = 38;              // page-1 left edge
@@ -280,10 +281,10 @@ function makeFlow(doc, ctx) {
       f.afterPara = false;
     }
   };
-  f.para = (str, { size = 8.2, leading = 13, gap = 7 } = {}) => {
-    const h = measure(doc, str, { size, leading });
+  f.para = (str, { size = 8.2, leading = 13, gap = 7, font = F, color = TEXT } = {}) => {
+    const h = measure(doc, str, { font, size, leading });
     f.ensure(h);
-    block(doc, str, BODY_X, f.y, { size, leading });
+    block(doc, str, BODY_X, f.y, { font, size, leading, color });
     f.y += h + gap;
     f.afterPara = true;
   };
@@ -328,8 +329,18 @@ function drawCancellationTable(doc, f) {
   f.afterPara = false;
 }
 
-function drawTerms(doc, f, { companyName: c, contactEmail }) {
+function drawTerms(doc, f, { companyName: c, contactEmail, notes = [] }) {
   f.para(`Here’s the important stuff. These terms form part of your event booking agreement with ${c}.`, { size: 8.4 });
+
+  // Notes added to this booking's items (the "pencil" notes) — often
+  // booking-specific terms, so they sit at the top of the terms.
+  if (notes.length) {
+    f.heading('Booking Notes');
+    notes.forEach((n) => {
+      if (n.title) f.para(n.title, { font: FB, color: CHARCOAL, gap: 2 });
+      n.text.split(/\n{2,}/).forEach((p) => f.para(p));
+    });
+  }
 
   f.heading('1. Definitions');
   f.para(`Price: the charges payable by the Client for the supply of the Services by ${c}, as set out in the Contract Details.`);
@@ -477,7 +488,10 @@ export default function renderContractPdf(doc, {
 
   const f = makeFlow(doc, ctx);
   f.y = detailsPage(doc, ctx);
-  drawTerms(doc, f, { companyName, contactEmail: company?.email });
+  const notes = collectNotes(
+    (event?.event_package || []).map((p) => ({ name: p.equipment?.name || p.notes, notes: p.notes })),
+  );
+  drawTerms(doc, f, { companyName, contactEmail: company?.email, notes });
   drawSignatures(doc, f, data);
 
   return doc;

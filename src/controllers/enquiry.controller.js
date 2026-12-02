@@ -551,6 +551,8 @@ const listOpenEnquiries = catchAsync(async (req, res) => {
       users_events_user_idTousers: {
         select: { id: true, name: true, email: true, contact_number: true },
       },
+      // Assigned DJ, shown in the Open Enquiry hover preview.
+      users_events_dj_idTousers: { select: { id: true, name: true } },
     },
   });
 

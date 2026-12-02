@@ -173,3 +173,42 @@ export function drawItemsList(doc, { djName, standardPackage = [], extraEquipmen
     });
   }
 }
+
+/* ── Item notes ("pencil" notes) ─────────────────────────────────────────────
+   Notes are stored as plain text with line breaks, or as HTML from the legacy
+   Laravel app. noteText() turns either into clean paragraphs for a PDF. */
+
+const ENTITIES = {
+  '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'",
+  '&apos;': "'", '&nbsp;': ' ', '&pound;': '£', '&ndash;': '–', '&mdash;': '—',
+  '&rsquo;': '’', '&lsquo;': '‘', '&rdquo;': '”', '&ldquo;': '“', '&hellip;': '…',
+};
+
+export function noteText(raw) {
+  if (raw == null) return '';
+  return String(raw)
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\s*li[^>]*>/gi, '• ')
+    .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&[a-z]+;|&#39;/gi, (m) => ENTITIES[m.toLowerCase()] ?? m)
+    .split(/\r\n|\n|\r/)
+    .map((l) => l.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/* [{ title, text }] for every item that has a real note. `title` is the item
+   name, or null when the name is itself just the note (items with no linked
+   equipment fall back to their notes as a name). */
+export function collectNotes(items = []) {
+  return items
+    .map((i) => {
+      const text = noteText(i?.notes);
+      const name = String(i?.name ?? '').trim();
+      return { title: name && name !== String(i?.notes ?? '').trim() ? name : null, text };
+    })
+    .filter((n) => n.text);
+}

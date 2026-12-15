@@ -3,7 +3,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { parseFilterSort } from '../utils/queryHelpers.js';
 import { serializeForJson } from '../utils/serialize.js';
 import { logActivity } from '../utils/activityLogger.js';
-import { resolveRigNotes } from '../utils/rigNotes.js';
+import { withCombinedRigNotes } from '../utils/rigNotes.js';
 
 export const listEvents = catchAsync(async (req, res) => {
   const opts = parseFilterSort(req.query || {});
@@ -63,8 +63,11 @@ export const getEvent = catchAsync(async (req, res) => {
       access_time: true,
       rigList_event_notes: true,
       extra_data_rigList: true,
+      dj_package_name: true,
       venues: { select: { id: true, venue: true } },
       users_events_dj_idTousers: { select: { id: true, name: true, email: true } },
+      // Client name, for the printed rig list.
+      users_events_user_idTousers: { select: { id: true, name: true } },
     },
   });
 
@@ -77,13 +80,9 @@ export const getEvent = catchAsync(async (req, res) => {
     orderBy: { package_type_id: 'asc' },
   });
 
-  // Heal stale copies on read: events booked before an equipment note was
-  // added/edited still carry the old text, so show the current equipment note
-  // unless this event has its own customised one.
-  const resolved = packages.map((p) => ({
-    ...p,
-    rig_notes: resolveRigNotes(p.rig_notes, p.equipment?.rig_notes, p.equipment?.name),
-  }));
+  // Equipment rig note (live) + this event's own extra lines — see
+  // utils/rigNotes.js.
+  const resolved = packages.map(withCombinedRigNotes);
 
   res.json(serializeForJson({ event, packages: resolved }));
 });

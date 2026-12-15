@@ -164,19 +164,24 @@ function drawTableHeader(doc, y) {
 }
 
 function drawRow(doc, y, { qty, name, unitPrice, totalPrice }, { bold = false } = {}) {
-  if (y > PAGE_H - 140) {
-    doc.addPage();
-    y = LEFT + 20;
-    y = drawTableHeader(doc, y);
-  }
   const font = bold ? FB : F;
   const color = bold ? BLACK : BLACK;
   doc.font(font).fontSize(9).fillColor(color);
+  // A description can wrap over several lines (an extra's notes are appended
+  // to it), so the row grows to fit instead of overlapping the next row.
+  const descH = doc.heightOfString(name || '', { width: COL_DESC_W });
+  const rowH = Math.max(20, descH + 8);
+  if (y > PAGE_H - 140 || y + rowH > PAGE_H - 80) {
+    doc.addPage();
+    y = LEFT + 20;
+    y = drawTableHeader(doc, y);
+    doc.font(font).fontSize(9).fillColor(color);
+  }
   doc.text(qty != null ? String(qty) : '', COL_QTY_X, y, { width: COL_QTY_W });
   doc.text(name || '', COL_DESC_X, y, { width: COL_DESC_W });
   doc.text(unitPrice != null ? formatMoney(unitPrice) : '', COL_UNIT_X, y, { width: COL_PRICE_W, align: 'right' });
   doc.text(totalPrice != null ? formatMoney(totalPrice) : '', COL_TOTAL_X, y, { width: COL_PRICE_W, align: 'right' });
-  return y + 20;
+  return y + rowH;
 }
 
 function drawFooter(doc, companyDetails = {}, pageNumber = 1) {

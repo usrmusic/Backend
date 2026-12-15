@@ -16,6 +16,7 @@ import microsoftGraph from "../utils/microsoftGraph.js";
 import { parseTimeToUtcDate, parsePaginationParams } from "../utils/helpers.js";
 import { toMoney, round2, isFullyPaid } from "../utils/money.js";
 import { logActivity } from "../utils/activityLogger.js";
+import { normalizeEventRigNotes, withCombinedRigNotes } from "../utils/rigNotes.js";
 import { Prisma } from "@prisma/client";
 
 const userSvc = services.get("user");
@@ -374,6 +375,12 @@ const createEnquiry = catchAsync(async (req, res) => {
           console.error("[createEnquiry] rig_notes update failed", e?.code, e?.message),
         );
     }
+
+    // Keep only each item's extra lines for this event — the equipment's own
+    // rig note is read live (utils/rigNotes.js).
+    await normalizeEventRigNotes(prisma, event.id).catch((e) =>
+      console.error("[createEnquiry] rig_notes normalize failed", e?.code, e?.message),
+    );
   } catch (e) {
     console.error("[createEnquiry] package persistence error", e?.code, e?.message);
   }
@@ -541,6 +548,8 @@ const listOpenEnquiries = catchAsync(async (req, res) => {
       dj_package_name: true,
       event_type: true,
       deposit_amount: true,
+      // Quote total for the Open Enquiry hover preview.
+      total_cost_for_equipment: true,
       // Backs the Open Enquiry table's "Date Created" column — wasn't
       // selected at all before, so every row rendered blank regardless of
       // the real value in the DB.
@@ -549,6 +558,8 @@ const listOpenEnquiries = catchAsync(async (req, res) => {
       users_events_user_idTousers: {
         select: { id: true, name: true, email: true, contact_number: true },
       },
+      // Assigned DJ, shown in the Open Enquiry hover preview.
+      users_events_dj_idTousers: { select: { id: true, name: true } },
     },
   });
 
@@ -580,6 +591,13 @@ const listOpenEnquiries = catchAsync(async (req, res) => {
     return {
       ...ev,
       // event_packages: evPackages,
+      // Slim equipment list for the Open Enquiry hover preview — the
+      // packages are already loaded above, so this costs no extra query.
+      preview_items: evPackages.map((p) => ({
+        id: p.id,
+        name: p.equipment?.name || p.notes || "Item",
+        quantity: Number(p.quantity) > 0 ? Number(p.quantity) : 1,
+      })),
       event_notes: evNotes,
       last_note: evNotes.length ? evNotes[0] : null,
     };
@@ -1059,6 +1077,14 @@ const updateEnquiry = catchAsync(async (req, res) => {
       } catch (e) {
         console.error("[updateEnquiry] rig_notes update failed", e?.code, e?.message);
       }
+    }
+
+    // Keep only each item's extra lines for this event — the equipment's own
+    // rig note is read live (utils/rigNotes.js).
+    try {
+      await normalizeEventRigNotes(tx, id);
+    } catch (e) {
+      console.error("[updateEnquiry] rig_notes normalize failed", e?.code, e?.message);
     }
 
     // VAT handling
@@ -1738,7 +1764,12 @@ const getEnquiryWithDetails = catchAsync(async (req, res) => {
   res.json(
     serializeForJson({
       success: true,
-      data: { ...event, event_packages: packages, event_notes: notes },
+      data: {
+        ...event,
+        // Rig notes: equipment note (live) + this event's own extra lines.
+        event_packages: packages.map(withCombinedRigNotes),
+        event_notes: notes,
+      },
     }),
   );
 });
@@ -2055,7 +2086,7 @@ const sendQuote = catchAsync(async (req, res) => {
         sell_price: p.sell_price ?? p.total_price ?? null,
         total_price: p.total_price ?? null,
         notes: p.notes || null,
-        rig_notes: p.rig_notes || null,
+        rig_notes: withCombinedRigNotes(p).rig_notes,
         equipment: p.equipment
           ? {
               id: p.equipment.id,

@@ -1,4 +1,5 @@
 import prisma from "../utils/prismaClient.js";
+import { withCombinedRigNotes } from "../utils/rigNotes.js";
 import catchAsync from "../utils/catchAsync.js";
 import { serializeForJson } from "../utils/serialize.js";
 import services from "../services/index.js";
@@ -66,7 +67,7 @@ const confirmEvent = catchAsync(async (req, res) => {
         quantity: true, notes: true, rig_notes: true,
         equipment: {
           select: {
-            id: true, name: true, sell_price: true,
+            id: true, name: true, sell_price: true, rig_notes: true,
             equipment_properties: { include: { properties: true } },
           },
         },
@@ -139,7 +140,7 @@ const confirmEvent = catchAsync(async (req, res) => {
     date: payment.date,
     amount: payment.amount,
     invoice_number: invoiceNumber,
-    event_packages: eventPackages,
+    event_packages: eventPackages.map(withCombinedRigNotes),
     names_id: namesId,
     eventNotes: eventNote || null,
   };
@@ -718,6 +719,11 @@ const getConfirmEvent = catchAsync(async (req, res) => {
       .findUnique({ where: { id: Number(event.created_by) }, select: { id: true, name: true } })
       .catch(() => null);
     event.created_by_name = creator?.name || null;
+  }
+
+  // Rig notes: equipment note (live) + this event's own extra lines.
+  if (Array.isArray(event.event_package)) {
+    event.event_package = event.event_package.map(withCombinedRigNotes);
   }
 
   // normalize relation name for frontend: provide `event_packages` array (plural)

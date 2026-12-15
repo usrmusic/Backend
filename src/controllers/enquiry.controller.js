@@ -16,6 +16,7 @@ import microsoftGraph from "../utils/microsoftGraph.js";
 import { parseTimeToUtcDate, parsePaginationParams } from "../utils/helpers.js";
 import { toMoney, round2, isFullyPaid } from "../utils/money.js";
 import { logActivity } from "../utils/activityLogger.js";
+import { normalizeEventRigNotes, withCombinedRigNotes } from "../utils/rigNotes.js";
 import { Prisma } from "@prisma/client";
 
 const userSvc = services.get("user");
@@ -374,6 +375,12 @@ const createEnquiry = catchAsync(async (req, res) => {
           console.error("[createEnquiry] rig_notes update failed", e?.code, e?.message),
         );
     }
+
+    // Keep only each item's extra lines for this event — the equipment's own
+    // rig note is read live (utils/rigNotes.js).
+    await normalizeEventRigNotes(prisma, event.id).catch((e) =>
+      console.error("[createEnquiry] rig_notes normalize failed", e?.code, e?.message),
+    );
   } catch (e) {
     console.error("[createEnquiry] package persistence error", e?.code, e?.message);
   }
@@ -1072,6 +1079,14 @@ const updateEnquiry = catchAsync(async (req, res) => {
       }
     }
 
+    // Keep only each item's extra lines for this event — the equipment's own
+    // rig note is read live (utils/rigNotes.js).
+    try {
+      await normalizeEventRigNotes(tx, id);
+    } catch (e) {
+      console.error("[updateEnquiry] rig_notes normalize failed", e?.code, e?.message);
+    }
+
     // VAT handling
     try {
       if (updatedEvent.names_id) {
@@ -1749,7 +1764,12 @@ const getEnquiryWithDetails = catchAsync(async (req, res) => {
   res.json(
     serializeForJson({
       success: true,
-      data: { ...event, event_packages: packages, event_notes: notes },
+      data: {
+        ...event,
+        // Rig notes: equipment note (live) + this event's own extra lines.
+        event_packages: packages.map(withCombinedRigNotes),
+        event_notes: notes,
+      },
     }),
   );
 });
@@ -2066,7 +2086,7 @@ const sendQuote = catchAsync(async (req, res) => {
         sell_price: p.sell_price ?? p.total_price ?? null,
         total_price: p.total_price ?? null,
         notes: p.notes || null,
-        rig_notes: p.rig_notes || null,
+        rig_notes: withCombinedRigNotes(p).rig_notes,
         equipment: p.equipment
           ? {
               id: p.equipment.id,

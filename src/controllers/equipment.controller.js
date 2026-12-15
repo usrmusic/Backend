@@ -3,7 +3,6 @@ import catchAsync from "../utils/catchAsync.js";
 import { serializeForJson } from "../utils/serialize.js";
 import services from "../services/index.js";
 import { logActivity } from "../utils/activityLogger.js";
-import { isEmptyCopy } from "../utils/rigNotes.js";
 
 const equipmentSvc = services.get("equipment");
 const supplierSvc = services.get("supplier");
@@ -175,28 +174,8 @@ const updateEquipment = catchAsync(async (req, res) => {
       }
     }
 
-    // Rig notes are copied onto each event_package when an event is booked.
-    // Push the new equipment note to upcoming events whose copy is out of date
-    // (blank, or just the item's name). A note customised for one event is
-    // left alone. The Rig List applies the same rule on read, so this just
-    // keeps the stored data in step.
-    if (Object.prototype.hasOwnProperty.call(body, "rig_notes")) {
-      const newRig = (updated?.rig_notes ?? "").trim();
-      const today = new Date(new Date().toISOString().slice(0, 10));
-      const upcoming = await prisma.eventPackage.findMany({
-        where: { equipment_id: idBig, events: { is: { date: { gte: today } } } },
-        select: { id: true, rig_notes: true },
-      });
-      for (const pkg of upcoming) {
-        if (isEmptyCopy(pkg.rig_notes, updated?.name) && (pkg.rig_notes ?? "").trim() !== newRig) {
-          await prisma.eventPackage.update({
-            where: { id: pkg.id },
-            data: { rig_notes: newRig || null },
-          });
-        }
-      }
-    }
-
+    // No event update needed for rig notes: events read the equipment's rig
+    // note live and store only their own extra lines (utils/rigNotes.js).
 
     await logActivity(null, {
       log_name: "equipment updated",
@@ -209,11 +188,13 @@ const updateEquipment = catchAsync(async (req, res) => {
           ? {
               cost_price: existingEquipment.cost_price != null ? Number(existingEquipment.cost_price) : null,
               sell_price: existingEquipment.sell_price != null ? Number(existingEquipment.sell_price) : null,
+              rig_notes: existingEquipment.rig_notes ?? null,
             }
           : null,
         new: {
           cost_price: updated?.cost_price != null ? Number(updated.cost_price) : null,
           sell_price: updated?.sell_price != null ? Number(updated.sell_price) : null,
+          rig_notes: updated?.rig_notes ?? null,
         },
       },
     });

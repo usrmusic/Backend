@@ -145,7 +145,7 @@ function pageLabel(n) {
 function footerFirst(doc, ctx) {
   hline(doc, L, R, 807.89, RULE_CHAMPAGNE, 0.7);
   at(doc, ctx.bank, L, 821, { font: 'Helvetica-Bold', size: 7, color: MUTED });
-  at(doc, pageLabel(ctx.page), R, 821.89, { font: FB, size: 8.2, color: MUTED, align: 'right' });
+  at(doc, ctx.label || pageLabel(ctx.page), R, 821.89, { font: FB, size: 8.2, color: MUTED, align: 'right' });
 }
 
 function footerDetails(doc, ctx) {
@@ -187,8 +187,18 @@ function drawItemsHeader(doc, top) {
   return top + 30;
 }
 
+// Notes under an item (invoice only; contract lines carry none), wrapped
+// within the description column.
+const NOTE_W = 300;
+function itemNotesHeight(doc, line) {
+  if (!line.notes) return 0;
+  doc.font(F).fontSize(7.6);
+  return doc.heightOfString(String(line.notes), { width: NOTE_W, lineGap: 1 }) + 4;
+}
+
 function drawItemRow(doc, top, idx, line) {
   const b = top + 15;
+  const noteH = itemNotesHeight(doc, line);
   at(doc, String(idx).padStart(2, '0'), 52, b, { size: 8.1, color: MUTED });
   // Long equipment names are clipped to the description column.
   doc.save().rect(86, top, 300, 21).clip();
@@ -201,8 +211,12 @@ function drawItemRow(doc, top, idx, line) {
     at(doc, gbpShort(line.unit), 488, b, { size: 8.9, align: 'right' });
     at(doc, gbpShort(line.total), 544, b, { font: FB, size: 8.9, color: CHARCOAL, align: 'right' });
   }
-  hline(doc, L, R, top + 21, RULE_LIGHT, 0.55);
-  return top + 21;
+  if (noteH) {
+    doc.font(F).fontSize(7.6).fillColor(MUTED)
+      .text(String(line.notes), 86, top + 19, { width: NOTE_W, lineGap: 1, oblique: true });
+  }
+  hline(doc, L, R, top + 21 + noteH, RULE_LIGHT, 0.55);
+  return top + 21 + noteH;
 }
 
 function drawPageOne(doc, ctx, d) {
@@ -228,14 +242,16 @@ function drawPageOne(doc, ctx, d) {
   at(doc, d.clientName, L, 134, { size: 10.8 });
   if (d.eventDate) at(doc, d.eventDate, L, 156, { size: 10.8 });
   if (d.venue) at(doc, d.venue, L, 178, { size: 10.8 });
-  at(doc, `ISSUED  ${d.issued}`, R, 132, { font: FB, size: 10, color: MUTED, align: 'right' });
+  (d.headerRight || [`ISSUED  ${d.issued}`]).forEach((text, i) => {
+    at(doc, text, R, 132 + i * 18, { font: FB, size: 10, color: MUTED, align: 'right' });
+  });
 
   footerFirst(doc, ctx);
 
   // Itemised table.
   let y = drawItemsHeader(doc, 235);
   d.lines.forEach((line, i) => {
-    if (y + 21 > BODY_BOTTOM) {
+    if (y + 21 + itemNotesHeight(doc, line) > BODY_BOTTOM) {
       y = drawItemsHeader(doc, continuationPage(doc, ctx));
     }
     y = drawItemRow(doc, y, i + 1, line);
@@ -243,29 +259,55 @@ function drawPageOne(doc, ctx, d) {
 
   // Deposit line.
   let depositBase = y + 23;
-  if (d.deposit > 0) {
+  const depositText = d.depositText !== undefined
+    ? d.depositText
+    : (d.deposit > 0 ? `A deposit of ${gbpShort(d.deposit)} is payable on signing this contract.` : null);
+  if (depositText) {
     if (depositBase > BODY_BOTTOM) depositBase = continuationPage(doc, ctx) + 10;
-    at(doc, `A deposit of ${gbpShort(d.deposit)} is payable on signing this contract.`, L, depositBase, { size: 8.9 });
+    at(doc, depositText, L, depositBase, { size: 8.9 });
   }
 
   // Totals — sit at the reference's fixed position near the foot of the page,
   // pushed down (or onto a new page) only when the item list is long.
-  let t = Math.max(667, depositBase + 45);
-  if (t + 63 > 782) t = continuationPage(doc, ctx) + 40;
+  const rows = d.totals || [
+    ['TOTAL', d.total],
+    ['PAYMENT RECEIVED', d.paid],
+    ['REMAINING BALANCE', d.balance],
+  ];
+  const extra = Math.max(0, rows.length - 3) * 23;
+  let t = Math.max(667 - extra, depositBase + 45);
+  if (t + extra + 63 > 782) t = continuationPage(doc, ctx) + 40;
   const label = { font: FB, size: 11.5, color: MUTED, align: 'right' };
   const value = { font: FB, size: 11.5, color: CHARCOAL, align: 'right' };
-  at(doc, 'TOTAL', 410, t, label);
-  at(doc, gbpLong(d.total), R, t, value);
-  at(doc, 'PAYMENT RECEIVED', 410, t + 23, label);
-  at(doc, gbpLong(d.paid), R, t + 23, value);
-  at(doc, 'REMAINING BALANCE', 410, t + 46, label);
-  at(doc, gbpLong(d.balance), R, t + 46, value);
-  at(doc, 'The remaining balance is payable no later than seven days before the event date.',
-    R, t + 63, { size: 8.1, align: 'right' });
+  rows.forEach(([text, amount], i) => {
+    at(doc, text, 410, t + i * 23, label);
+    at(doc, gbpLong(amount), R, t + i * 23, value);
+  });
+  const note = d.totalsNote !== undefined
+    ? d.totalsNote
+    : 'The remaining balance is payable no later than seven days before the event date.';
+  if (note) at(doc, note, R, t + (rows.length - 1) * 23 + 17, { size: 8.1, align: 'right' });
 
-  at(doc, 'By signing this Agreement, the Client confirms acceptance of the agreed package and agrees to be bound by its Terms and Conditions.',
-    PAGE_W / 2, 796, { size: 7.57, align: 'center' });
+  const footnote = d.footnote !== undefined
+    ? d.footnote
+    : 'By signing this Agreement, the Client confirms acceptance of the agreed package and agrees to be bound by its Terms and Conditions.';
+  if (footnote) at(doc, footnote, PAGE_W / 2, 796, { size: 7.57, align: 'center' });
 }
+
+// Page one of the contract, reused by the invoice (see invoicePdf.js).
+export { drawPageOne, bankLine, fmtDateLong, fmtDateShort };
+
+export const registerContractFonts = (doc) => {
+  Object.entries(FONT_FILES).forEach(([name, file]) => doc.registerFont(name, file));
+};
+
+// Company block on page one: street/city, postcode + country, phone | email.
+export const companyHeader = (company) => ({
+  addr1: [company?.street, company?.city].filter(Boolean).join(', '),
+  addr2: [company?.postal_code, company?.postal_code ? 'United Kingdom' : null].filter(Boolean).join(', '),
+  contact: [company?.telephone_number && fmtPhone(company.telephone_number), company?.email]
+    .filter(Boolean).join('  |  '),
+});
 
 // ------------------------------------------------------ terms & conditions
 
@@ -441,7 +483,7 @@ export default function renderContractPdf(doc, {
   adminSignature,  // Buffer | null — company's on-file signature
   signedAt,
 } = {}) {
-  Object.entries(FONT_FILES).forEach(([name, file]) => doc.registerFont(name, file));
+  registerContractFonts(doc);
 
   const companyName = company?.name || 'USR Music';
   const total = round2(event?.total_cost_for_equipment);
@@ -463,10 +505,7 @@ export default function renderContractPdf(doc, {
   const data = {
     logo,
     companyName,
-    addr1: [company?.street, company?.city].filter(Boolean).join(', '),
-    addr2: [company?.postal_code, company?.postal_code ? 'United Kingdom' : null].filter(Boolean).join(', '),
-    contact: [company?.telephone_number && fmtPhone(company.telephone_number), company?.email]
-      .filter(Boolean).join('  |  '),
+    ...companyHeader(company),
     clientName: user?.name || event?.users_events_user_idTousers?.name || 'Client',
     eventDate: fmtDateLong(event?.date),
     venue: event?.venues?.venue || '',

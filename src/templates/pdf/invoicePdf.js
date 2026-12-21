@@ -8,7 +8,7 @@
    in the header, a payment line instead of "payable on signing", no signing
    statement, and "INVOICE · INV-…" in the footer. */
 
-import { num } from './shared.js';
+import { num, noteText } from './shared.js';
 import {
   drawPageOne, bankLine, companyHeader, fmtDateLong, fmtDateShort, registerContractFonts,
 } from './contractPdf.js';
@@ -37,12 +37,14 @@ export default function renderInvoicePdf(doc, {
   // under its name.
   const lines = [...standardPackage, ...extraEquipment].map((e) => {
     const quantity = Number(e.quantity) > 0 ? Number(e.quantity) : 1;
+    const note = noteText(e.notes);
     return {
       name: e.name || 'Item',
       quantity,
       unit: e.unitPrice ?? 0,
       total: e.totalPrice ?? num(e.unitPrice) * quantity,
-      notes: e.notes ? String(e.notes).trim() || null : null,
+      // Items named by their note (no equipment) don't repeat it underneath.
+      notes: note && note !== String(e.name ?? '').trim() ? note : null,
     };
   });
 

@@ -14,7 +14,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { round2 } from '../../utils/money.js';
-import { collectNotes } from './shared.js';
+import { noteText } from './shared.js';
 
 const PAGE_W = 595.28;
 const L = 38;              // page-1 left edge
@@ -111,6 +111,14 @@ function at(doc, str, x, baseline, { font = F, size, color = TEXT, align = 'left
   return w;
 }
 
+// Right-hand header lines must not run into the logo (which ends near x=220).
+const ADDR_MAX_W = 310;
+function fitSize(doc, str, size, maxW) {
+  doc.font(F).fontSize(size);
+  const w = doc.widthOfString(String(str));
+  return w > maxW ? Math.max(7, (size * maxW) / w) : size;
+}
+
 function hline(doc, x1, x2, y, color, width) {
   doc.save().moveTo(x1, y).lineTo(x2, y).lineWidth(width).strokeColor(color).stroke().restore();
 }
@@ -187,13 +195,14 @@ function drawItemsHeader(doc, top) {
   return top + 30;
 }
 
-// Notes under an item (invoice only; contract lines carry none), wrapped
-// within the description column.
+// An item's note (the "pencil" note) sits right under the item's name, in
+// italics and never bold, wrapped within the description column.
 const NOTE_W = 300;
+const NOTE_SIZE = 8.3;
 function itemNotesHeight(doc, line) {
   if (!line.notes) return 0;
-  doc.font(F).fontSize(7.6);
-  return doc.heightOfString(String(line.notes), { width: NOTE_W, lineGap: 1 }) + 4;
+  doc.font(F).fontSize(NOTE_SIZE);
+  return doc.heightOfString(String(line.notes), { width: NOTE_W, lineGap: 1.5, oblique: true }) + 5;
 }
 
 function drawItemRow(doc, top, idx, line) {
@@ -212,8 +221,8 @@ function drawItemRow(doc, top, idx, line) {
     at(doc, gbpShort(line.total), 544, b, { font: FB, size: 8.9, color: CHARCOAL, align: 'right' });
   }
   if (noteH) {
-    doc.font(F).fontSize(7.6).fillColor(MUTED)
-      .text(String(line.notes), 86, top + 19, { width: NOTE_W, lineGap: 1, oblique: true });
+    doc.font(F).fontSize(NOTE_SIZE).fillColor(MUTED)
+      .text(String(line.notes), 86, top + 19, { width: NOTE_W, lineGap: 1.5, oblique: true });
   }
   hline(doc, L, R, top + 21 + noteH, RULE_LIGHT, 0.55);
   return top + 21 + noteH;
@@ -232,8 +241,8 @@ function drawPageOne(doc, ctx, d) {
 
   // Company block, right-aligned.
   at(doc, d.companyName.toUpperCase(), R, 38, { font: FB, size: 15, color: CHARCOAL, align: 'right' });
-  if (d.addr1) at(doc, d.addr1, R, 56, { size: 11, align: 'right' });
-  if (d.addr2) at(doc, d.addr2, R, 73, { size: 11, align: 'right' });
+  if (d.addr1) at(doc, d.addr1, R, 56, { size: fitSize(doc, d.addr1, 11, ADDR_MAX_W), align: 'right' });
+  if (d.addr2) at(doc, d.addr2, R, 73, { size: fitSize(doc, d.addr2, 11, ADDR_MAX_W), align: 'right' });
   if (d.contact) at(doc, d.contact, R, 91, { size: 9.5, color: MUTED, align: 'right' });
 
   hline(doc, L, R, 116, RULE_CHAMPAGNE, 0.7);
@@ -276,6 +285,10 @@ function drawPageOne(doc, ctx, d) {
   ];
   const extra = Math.max(0, rows.length - 3) * 23;
   let t = Math.max(667 - extra, depositBase + 45);
+  // When notes or a long list make it tight, close the gap rather than push
+  // the totals onto a page of their own.
+  const lastT = 782 - 63 - extra;
+  if (t > lastT && depositBase + 28 <= lastT) t = lastT;
   if (t + extra + 63 > 782) t = continuationPage(doc, ctx) + 40;
   const label = { font: FB, size: 11.5, color: MUTED, align: 'right' };
   const value = { font: FB, size: 11.5, color: CHARCOAL, align: 'right' };
@@ -303,8 +316,9 @@ export const registerContractFonts = (doc) => {
 
 // Company block on page one: street/city, postcode + country, phone | email.
 export const companyHeader = (company) => ({
-  addr1: [company?.street, company?.city].filter(Boolean).join(', '),
-  addr2: [company?.postal_code, company?.postal_code ? 'United Kingdom' : null].filter(Boolean).join(', '),
+  addr1: [company?.address_name, company?.street].filter(Boolean).join(', '),
+  addr2: [company?.city, company?.postal_code, company?.postal_code ? 'United Kingdom' : null]
+    .filter(Boolean).join(', '),
   contact: [company?.telephone_number && fmtPhone(company.telephone_number), company?.email]
     .filter(Boolean).join('  |  '),
 });
@@ -371,18 +385,8 @@ function drawCancellationTable(doc, f) {
   f.afterPara = false;
 }
 
-function drawTerms(doc, f, { companyName: c, contactEmail, notes = [] }) {
+function drawTerms(doc, f, { companyName: c, contactEmail }) {
   f.para(`Here’s the important stuff. These terms form part of your event booking agreement with ${c}.`, { size: 8.4 });
-
-  // Notes added to this booking's items (the "pencil" notes) — often
-  // booking-specific terms, so they sit at the top of the terms.
-  if (notes.length) {
-    f.heading('Booking Notes');
-    notes.forEach((n) => {
-      if (n.title) f.para(n.title, { font: FB, color: CHARCOAL, gap: 2 });
-      n.text.split(/\n{2,}/).forEach((p) => f.para(p));
-    });
-  }
 
   f.heading('1. Definitions');
   f.para(`Price: the charges payable by the Client for the supply of the Services by ${c}, as set out in the Contract Details.`);
@@ -493,8 +497,11 @@ export default function renderContractPdf(doc, {
     ? event.event_package.map((p) => {
         const quantity = Number(p.quantity) > 0 ? Number(p.quantity) : 1;
         const totalPrice = p.total_price ?? round2(p.sell_price) * quantity;
+        // A line with no equipment is named by its note, so the note isn't repeated under it.
+        const note = noteText(p.notes);
         return {
-          name: p.equipment?.name || 'Item',
+          name: p.equipment?.name || note.split('\n')[0] || 'Item',
+          notes: p.equipment?.name ? note || null : null,
           quantity,
           unit: p.sell_price ?? round2(totalPrice) / quantity,
           total: totalPrice,
@@ -527,10 +534,7 @@ export default function renderContractPdf(doc, {
 
   const f = makeFlow(doc, ctx);
   f.y = detailsPage(doc, ctx);
-  const notes = collectNotes(
-    (event?.event_package || []).map((p) => ({ name: p.equipment?.name || p.notes, notes: p.notes })),
-  );
-  drawTerms(doc, f, { companyName, contactEmail: company?.email, notes });
+  drawTerms(doc, f, { companyName, contactEmail: company?.email });
   drawSignatures(doc, f, data);
 
   return doc;

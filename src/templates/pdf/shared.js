@@ -138,7 +138,16 @@ export function drawClientDetails(doc, { name, date, venue }, startY = 128) {
    PDFKit has no page-break CSS equivalent, so the page check here is what
    Chromium's automatic reflow used to do for free — needed because a real
    event can carry 20+ line items (verified against event 1162, 21 rows). */
-export function itemRow(doc, text, { bold = false } = {}) {
+export // An item's note on its own line under the item, in italics (never bold).
+function itemNote(doc, note) {
+  const text = noteText(note);
+  if (!text) return;
+  doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(GREY)
+    .text(text, LEFT + 8, doc.y - 1, { width: PAGE_W - 45 - LEFT - 8, lineGap: 1 });
+  doc.y += 2;
+}
+
+function itemRow(doc, text, { bold = false } = {}) {
   if (doc.y > PAGE_H - 90) {
     doc.addPage();
     doc.y = LEFT + 8;
@@ -162,6 +171,7 @@ export function drawItemsList(doc, { djName, standardPackage = [], extraEquipmen
   standardPackage.forEach((e) => {
     const qty = num(e.quantity);
     itemRow(doc, qty > 1 ? `${qty}X ${e.name}` : e.name);
+    if (noteText(e.notes) !== String(e.name ?? '').trim()) itemNote(doc, e.notes);
   });
 
   if (extraEquipment.length) {
@@ -169,7 +179,8 @@ export function drawItemsList(doc, { djName, standardPackage = [], extraEquipmen
     extraEquipment.forEach((e) => {
       const qty = num(e.quantity);
       const base = qty > 1 ? `${qty}X ${e.name}` : e.name;
-      itemRow(doc, e.notes ? `${base} - ${e.notes}` : base);
+      itemRow(doc, base);
+      if (noteText(e.notes) !== String(e.name ?? '').trim()) itemNote(doc, e.notes);
     });
   }
 }

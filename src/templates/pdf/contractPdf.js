@@ -111,6 +111,14 @@ function at(doc, str, x, baseline, { font = F, size, color = TEXT, align = 'left
   return w;
 }
 
+// Right-hand header lines must not run into the logo (which ends near x=220).
+const ADDR_MAX_W = 310;
+function fitSize(doc, str, size, maxW) {
+  doc.font(F).fontSize(size);
+  const w = doc.widthOfString(String(str));
+  return w > maxW ? Math.max(7, (size * maxW) / w) : size;
+}
+
 function hline(doc, x1, x2, y, color, width) {
   doc.save().moveTo(x1, y).lineTo(x2, y).lineWidth(width).strokeColor(color).stroke().restore();
 }
@@ -233,8 +241,8 @@ function drawPageOne(doc, ctx, d) {
 
   // Company block, right-aligned.
   at(doc, d.companyName.toUpperCase(), R, 38, { font: FB, size: 15, color: CHARCOAL, align: 'right' });
-  if (d.addr1) at(doc, d.addr1, R, 56, { size: 11, align: 'right' });
-  if (d.addr2) at(doc, d.addr2, R, 73, { size: 11, align: 'right' });
+  if (d.addr1) at(doc, d.addr1, R, 56, { size: fitSize(doc, d.addr1, 11, ADDR_MAX_W), align: 'right' });
+  if (d.addr2) at(doc, d.addr2, R, 73, { size: fitSize(doc, d.addr2, 11, ADDR_MAX_W), align: 'right' });
   if (d.contact) at(doc, d.contact, R, 91, { size: 9.5, color: MUTED, align: 'right' });
 
   hline(doc, L, R, 116, RULE_CHAMPAGNE, 0.7);
@@ -308,8 +316,9 @@ export const registerContractFonts = (doc) => {
 
 // Company block on page one: street/city, postcode + country, phone | email.
 export const companyHeader = (company) => ({
-  addr1: [company?.street, company?.city].filter(Boolean).join(', '),
-  addr2: [company?.postal_code, company?.postal_code ? 'United Kingdom' : null].filter(Boolean).join(', '),
+  addr1: [company?.address_name, company?.street].filter(Boolean).join(', '),
+  addr2: [company?.city, company?.postal_code, company?.postal_code ? 'United Kingdom' : null]
+    .filter(Boolean).join(', '),
   contact: [company?.telephone_number && fmtPhone(company.telephone_number), company?.email]
     .filter(Boolean).join('  |  '),
 });

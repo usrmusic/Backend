@@ -233,7 +233,7 @@ function drawPageOne(doc, ctx, d) {
   let drewLogo = false;
   if (d.logo) {
     try {
-      doc.image(d.logo, 40, 30, { fit: [180, 63], valign: 'center' });
+      doc.image(d.logo, 40, 34, { fit: [120, 42], valign: 'center' });
       drewLogo = true;
     } catch (_) { /* unreadable bytes — fall through to type */ }
   }
@@ -258,7 +258,7 @@ function drawPageOne(doc, ctx, d) {
   footerFirst(doc, ctx);
 
   // Itemised table.
-  let y = drawItemsHeader(doc, 235);
+  let y = drawItemsHeader(doc, 198);
   d.lines.forEach((line, i) => {
     if (y + 21 + itemNotesHeight(doc, line) > BODY_BOTTOM) {
       y = drawItemsHeader(doc, continuationPage(doc, ctx));
